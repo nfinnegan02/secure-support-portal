@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}IT Support Portal{% endblock %}
+{% block content %}
+<h1>IT Support Portal</h1>
+<p>This portal lets staff submit and track IT support requests.</p>
+{% if session.get('user_id') %}
+  <p><a href="{{ url_for('tickets') }}">View support requests</a></p>
+{% else %}
+  <p><a href="{{ url_for('login') }}">Log in to continue</a></p>
+{% endif %}
+<p class="muted">Teaching application only. Use synthetic data and run locally.</p>
+{% endblock %}
