@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<form method="post" action="{{ url_for('login') }}">
+  <label for="username">Username</label>
+  <input id="username" name="username" type="text" autocomplete="username" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">Log in</button>
+</form>
+<h2>Demo accounts</h2>
+<ul>
+  <li>alice / AliceDemo123! (ordinary user)</li>
+  <li>bob / BobDemo123! (ordinary user)</li>
+  <li>support / SupportDemo123! (support staff)</li>
+</ul>
+<p class="muted">These are synthetic teaching credentials for a local-only vulnerable starter.</p>
+{% endblock %}
