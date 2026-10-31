@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}IT Support Portal{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #20252b; }
+    nav { display:flex; gap:1rem; align-items:center; border-bottom:1px solid #ccc; padding-bottom:1rem; margin-bottom:1.5rem; }
+    nav form { margin-left:auto; }
+    input, textarea, select, button { font:inherit; padding:.45rem; margin:.2rem 0 .8rem; }
+    input[type=text], input[type=password], textarea { display:block; width:min(100%, 38rem); }
+    table { border-collapse:collapse; width:100%; }
+    th, td { text-align:left; border-bottom:1px solid #ddd; padding:.6rem; }
+    .flash { padding:.7rem; margin:.5rem 0; background:#f1f3f5; }
+    .muted { color:#59636e; }
+    .actions { display:flex; gap:.6rem; align-items:center; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="{{ url_for('index') }}">Home</a>
+    {% if session.get('user_id') %}
+      <a href="{{ url_for('tickets') }}">Tickets</a>
+      <a href="{{ url_for('new_ticket') }}">New request</a>
+      <span class="muted">Signed in as {{ session.get('username') }} ({{ session.get('role') }})</span>
+      <form method="post" action="{{ url_for('logout') }}"><button type="submit">Log out</button></form>
+    {% else %}
+      <a href="{{ url_for('login') }}">Log in</a>
+    {% endif %}
+  </nav>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash" role="status">{{ message }}</div>
+  {% endfor %}
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
