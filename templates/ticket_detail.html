@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ ticket.id }}{% endblock %}
+{% block content %}
+<h1>Ticket #{{ ticket.id }}</h1>
+<dl>
+  <dt>Title</dt><dd>{{ ticket.title }}</dd>
+  <dt>Description</dt><dd>{{ ticket.description }}</dd>
+  <dt>Status</dt><dd>{{ ticket.status }}</dd>
+  <dt>Owner</dt><dd>{{ ticket.owner_name }}</dd>
+  <dt>Created</dt><dd>{{ ticket.created_at }}</dd>
+</dl>
+{% if session.get('role') == 'support' %}
+  <h2>Update status</h2>
+  <form method="post" action="{{ url_for('update_ticket_status', ticket_id=ticket.id) }}">
+    <label for="status">Status</label>
+    <select id="status" name="status">
+      <option>Open</option><option>In Progress</option><option>Closed</option>
+    </select>
+    <button type="submit">Update</button>
+  </form>
+{% endif %}
+<p><a href="{{ url_for('tickets') }}">Back to requests</a></p>
+{% endblock %}
