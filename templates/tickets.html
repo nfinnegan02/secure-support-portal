@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Support requests{% endblock %}
+{% block content %}
+<h1>Support requests</h1>
+<form method="get" action="{{ url_for('tickets') }}">
+  <label for="search">Search by title</label>
+  <input id="search" name="search" type="text" value="{{ search }}">
+  <button type="submit">Search</button>
+  {% if search %}<a href="{{ url_for('tickets') }}">Clear</a>{% endif %}
+</form>
+{% if tickets %}
+<table>
+  <thead><tr><th>ID</th><th>Title</th><th>Status</th>{% if session.get('role') == 'support' %}<th>Owner</th>{% endif %}<th></th></tr></thead>
+  <tbody>
+  {% for ticket in tickets %}
+    <tr>
+      <td>{{ ticket.id }}</td><td>{{ ticket.title }}</td><td>{{ ticket.status }}</td>
+      {% if session.get('role') == 'support' %}<td>{{ ticket.owner_name }}</td>{% endif %}
+      <td><a href="{{ url_for('ticket_detail', ticket_id=ticket.id) }}">View</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No matching requests found.</p>
+{% endif %}
+{% endblock %}
