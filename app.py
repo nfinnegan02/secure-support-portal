@@ -1,0 +1,223 @@
+"""Teaching starter: deliberately incomplete IT support portal.
+
+IMPORTANT: This application contains intentional security weaknesses for a
+controlled teaching exercise. Run only on localhost with synthetic data.
+Never deploy it to a public or shared network in this form.
+"""
+
+import os
+import sqlite3
+from functools import wraps
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+
+APP_DIR = os.path.abspath(os.path.dirname(__file__))
+DB_PATH = os.environ.get("PORTAL_DB_PATH", os.path.join(APP_DIR, "data", "portal.db"))
+
+app = Flask(__name__)
+# TODO (supporting hardening): move this to an environment variable and configure
+# session cookie flags appropriately before any non-local use.
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "local-teaching-secret-change-me")
+
+
+def get_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with get_db() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('user', 'support'))
+            );
+            CREATE TABLE IF NOT EXISTS tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Open',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(owner_id) REFERENCES users(id)
+            );
+            """
+        )
+        count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if count == 0:
+            # Intentionally insecure teaching data: students must replace the
+            # plaintext password storage and login comparison with password hashing.
+            conn.executemany(
+                "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
+                [
+                    ("alice", "AliceDemo123!", "user"),
+                    ("bob", "BobDemo123!", "user"),
+                    ("support", "SupportDemo123!", "support"),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO tickets (owner_id, title, description, status) VALUES (?, ?, ?, ?)",
+                [
+                    (1, "Laptop will not start", "The laptop does not power on.", "Open"),
+                    (1, "VPN access", "I cannot connect to the staff VPN.", "In Progress"),
+                    (2, "Printer issue", "The printer on the first floor is jammed.", "Open"),
+                ],
+            )
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            flash("Please log in to continue.", "warning")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def support_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            return redirect(url_for("login"))
+        if session.get("role") != "support":
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.route("/")
+def index():
+    if session.get("user_id"):
+        return redirect(url_for("tickets"))
+    return render_template("index.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        # INTENTIONAL WEAKNESS: unsafe SQL construction and plaintext password
+        # comparison. Students must replace this with parameterised lookup and
+        # a suitable password-hashing library.
+        query = (
+            "SELECT id, username, password, role FROM users "
+            f"WHERE username = '{username}' AND password = '{password}'"
+        )
+        with get_db() as conn:
+            user = conn.execute(query).fetchone()
+        if user:
+            session.clear()
+            session["user_id"] = user["id"]
+            session["username"] = user["username"]
+            session["role"] = user["role"]
+            return redirect(url_for("tickets"))
+        flash("Login failed. Check your username and password.", "error")
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    session.clear()
+    flash("You have been logged out.", "success")
+    return redirect(url_for("index"))
+
+
+@app.route("/tickets")
+@login_required
+def tickets():
+    search = request.args.get("search", "").strip()
+    with get_db() as conn:
+        if session.get("role") == "support":
+            if search:
+                # INTENTIONAL WEAKNESS: user-controlled text is concatenated into SQL.
+                sql = (
+                    "SELECT tickets.*, users.username AS owner_name FROM tickets "
+                    "JOIN users ON tickets.owner_id = users.id "
+                    f"WHERE tickets.title LIKE '%{search}%' "
+                    "ORDER BY tickets.id DESC"
+                )
+                rows = conn.execute(sql).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT tickets.*, users.username AS owner_name FROM tickets "
+                    "JOIN users ON tickets.owner_id = users.id ORDER BY tickets.id DESC"
+                ).fetchall()
+        else:
+            if search:
+                # INTENTIONAL WEAKNESS: same unsafe search construction.
+                sql = (
+                    "SELECT tickets.*, users.username AS owner_name FROM tickets "
+                    "JOIN users ON tickets.owner_id = users.id "
+                    f"WHERE tickets.owner_id = {int(session['user_id'])} "
+                    f"AND tickets.title LIKE '%{search}%' ORDER BY tickets.id DESC"
+                )
+                rows = conn.execute(sql).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT tickets.*, users.username AS owner_name FROM tickets "
+                    "JOIN users ON tickets.owner_id = users.id WHERE tickets.owner_id = ? "
+                    "ORDER BY tickets.id DESC",
+                    (session["user_id"],),
+                ).fetchall()
+    return render_template("tickets.html", tickets=rows, search=search)
+
+
+@app.route("/tickets/new", methods=["GET", "POST"])
+@login_required
+def new_ticket():
+    if request.method == "POST":
+        title = request.form.get("title", "")
+        description = request.form.get("description", "")
+        # TODO: students must add server-side validation, sensible length limits,
+        # and safe handling of invalid or unexpected values.
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO tickets (owner_id, title, description) VALUES (?, ?, ?)",
+                (session["user_id"], title, description),
+            )
+        flash("Support request submitted.", "success")
+        return redirect(url_for("tickets"))
+    return render_template("new_ticket.html")
+
+
+@app.route("/tickets/<int:ticket_id>")
+@login_required
+def ticket_detail(ticket_id):
+    with get_db() as conn:
+        # INTENTIONAL WEAKNESS: ordinary users can request another user's ticket
+        # by changing the ID in the URL. Enforce ownership server-side.
+        ticket = conn.execute(
+            "SELECT tickets.*, users.username AS owner_name FROM tickets "
+            "JOIN users ON tickets.owner_id = users.id WHERE tickets.id = ?",
+            (ticket_id,),
+        ).fetchone()
+    if ticket is None:
+        abort(404)
+    return render_template("ticket_detail.html", ticket=ticket)
+
+
+@app.route("/tickets/<int:ticket_id>/status", methods=["POST"])
+@support_required
+def update_ticket_status(ticket_id):
+    status = request.form.get("status", "")
+    # TODO: validate status against an explicit allowlist.
+    with get_db() as conn:
+        conn.execute("UPDATE tickets SET status = ? WHERE id = ?", (status, ticket_id))
+    flash("Ticket status updated.", "success")
+    return redirect(url_for("ticket_detail", ticket_id=ticket_id))
+
+
+with app.app_context():
+    init_db()
+
+
+if __name__ == "__main__":
+    # Local-only development server. Docker Compose binds the port to 127.0.0.1.
+    app.run(host="0.0.0.0", port=5000, debug=False)
