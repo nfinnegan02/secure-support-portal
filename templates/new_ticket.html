@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}New support request{% endblock %}
+{% block content %}
+<h1>New support request</h1>
+<form method="post" action="{{ url_for('new_ticket') }}">
+  <label for="title">Title</label>
+  <input id="title" name="title" type="text" required>
+  <label for="description">Description</label>
+  <textarea id="description" name="description" rows="6" required></textarea>
+  <button type="submit">Submit request</button>
+</form>
+{% endblock %}
