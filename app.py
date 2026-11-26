@@ -5,11 +5,11 @@ controlled teaching exercise. Run only on localhost with synthetic data.
 Never deploy it to a public or shared network in this form.
 """
 
-import hmac
 import os
 import sqlite3
 from functools import wraps
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 APP_DIR = os.path.abspath(os.path.dirname(__file__))
 DB_PATH = os.environ.get("PORTAL_DB_PATH", os.path.join(APP_DIR, "data", "portal.db"))
@@ -50,14 +50,15 @@ def init_db():
         )
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
-            # Intentionally insecure teaching data: students must replace the
-            # plaintext password storage and login comparison with password hashing.
+            # W2 fix: store a salted scrypt hash (Werkzeug's default), never the
+            # plaintext password. The password column now holds the hash string,
+            # e.g. "scrypt:32768:8:1$<salt>$<hash>".
             conn.executemany(
                 "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
                 [
-                    ("alice", "AliceDemo123!", "user"),
-                    ("bob", "BobDemo123!", "user"),
-                    ("support", "SupportDemo123!", "support"),
+                    ("alice", generate_password_hash("AliceDemo123!"), "user"),
+                    ("bob", generate_password_hash("BobDemo123!"), "user"),
+                    ("support", generate_password_hash("SupportDemo123!"), "support"),
                 ],
             )
             conn.executemany(
@@ -113,9 +114,10 @@ def login():
 
         with get_db() as conn:
             user = conn.execute(query, (username,)).fetchone()
-        # Temporary plaintext check - replaced by check_password_hash() in W2/W3.
-        # compare_digest takes the same time whether or not the strings match.
-        if user and hmac.compare_digest(user["password"], password):
+        # W3 fix: verify against the stored hash. check_password_hash reads the
+        # algorithm, cost and salt from the stored string, hashes the submitted
+        # password the same way and compares in constant time.
+        if user and check_password_hash(user["password"], password):
             session.clear()
             session["user_id"] = user["id"]
             session["username"] = user["username"]
