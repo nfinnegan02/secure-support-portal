@@ -5,6 +5,7 @@ controlled teaching exercise. Run only on localhost with synthetic data.
 Never deploy it to a public or shared network in this form.
 """
 
+import hmac
 import os
 import sqlite3
 from functools import wraps
@@ -102,16 +103,19 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
-        # INTENTIONAL WEAKNESS: unsafe SQL construction and plaintext password
-        # comparison. Students must replace this with parameterised lookup and
-        # a suitable password-hashing library.
+
+        # W1 fix: parameterised query. The ? placeholder sends the username to
+        # SQLite separately from the SQL text, so input such as alice'-- is
+        # treated as a literal username and cannot change the query structure.
         query = (
-            "SELECT id, username, password, role FROM users "
-            f"WHERE username = '{username}' AND password = '{password}'"
+            "SELECT id, username, password, role FROM users WHERE username = ?"
         )
+
         with get_db() as conn:
-            user = conn.execute(query).fetchone()
-        if user:
+            user = conn.execute(query, (username,)).fetchone()
+        # Temporary plaintext check - replaced by check_password_hash() in W2/W3.
+        # compare_digest takes the same time whether or not the strings match.
+        if user and hmac.compare_digest(user["password"], password):
             session.clear()
             session["user_id"] = user["id"]
             session["username"] = user["username"]
