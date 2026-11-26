@@ -142,14 +142,15 @@ def tickets():
     with get_db() as conn:
         if session.get("role") == "support":
             if search:
-                # INTENTIONAL WEAKNESS: user-controlled text is concatenated into SQL.
-                sql = (
+                # W4 fix: parameterised query. The % wildcards are added to the
+                # bound VALUE, not the SQL text, so a ' in the search is just a
+                # character and cannot close the string or add SQL.
+                rows = conn.execute(
                     "SELECT tickets.*, users.username AS owner_name FROM tickets "
                     "JOIN users ON tickets.owner_id = users.id "
-                    f"WHERE tickets.title LIKE '%{search}%' "
-                    "ORDER BY tickets.id DESC"
-                )
-                rows = conn.execute(sql).fetchall()
+                    "WHERE tickets.title LIKE ? ORDER BY tickets.id DESC",
+                    (f"%{search}%",),
+                ).fetchall()
             else:
                 rows = conn.execute(
                     "SELECT tickets.*, users.username AS owner_name FROM tickets "
@@ -157,14 +158,15 @@ def tickets():
                 ).fetchall()
         else:
             if search:
-                # INTENTIONAL WEAKNESS: same unsafe search construction.
-                sql = (
+                # W4 fix: both the owner_id and the search value are bound as
+                # parameters, so the ownership filter cannot be bypassed.
+                rows = conn.execute(
                     "SELECT tickets.*, users.username AS owner_name FROM tickets "
                     "JOIN users ON tickets.owner_id = users.id "
-                    f"WHERE tickets.owner_id = {int(session['user_id'])} "
-                    f"AND tickets.title LIKE '%{search}%' ORDER BY tickets.id DESC"
-                )
-                rows = conn.execute(sql).fetchall()
+                    "WHERE tickets.owner_id = ? AND tickets.title LIKE ? "
+                    "ORDER BY tickets.id DESC",
+                    (session["user_id"], f"%{search}%"),
+                ).fetchall()
             else:
                 rows = conn.execute(
                     "SELECT tickets.*, users.username AS owner_name FROM tickets "
