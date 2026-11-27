@@ -14,7 +14,9 @@
   <form method="post" action="{{ url_for('update_ticket_status', ticket_id=ticket.id) }}">
     <label for="status">Status</label>
     <select id="status" name="status">
-      <option>Open</option><option>In Progress</option><option>Closed</option>
+      {% for s in statuses %}
+        <option {% if s == ticket.status %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
     </select>
     <button type="submit">Update</button>
   </form>

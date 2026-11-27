@@ -14,6 +14,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 APP_DIR = os.path.abspath(os.path.dirname(__file__))
 DB_PATH = os.environ.get("PORTAL_DB_PATH", os.path.join(APP_DIR, "data", "portal.db"))
 
+# W6 fix: the only status values the server will accept (allow-list). Also used
+# to build the drop-down in ticket_detail.html so the two cannot drift apart.
+ALLOWED_STATUSES = ("Open", "In Progress", "Closed")
+
 app = Flask(__name__)
 # TODO (supporting hardening): move this to an environment variable and configure
 # session cookie flags appropriately before any non-local use.
@@ -211,15 +215,23 @@ def ticket_detail(ticket_id):
     # IDs cannot be discovered by enumeration.
     if session.get("role") != "support" and ticket["owner_id"] != session["user_id"]:
         abort(404)
-    return render_template("ticket_detail.html", ticket=ticket)
+    return render_template("ticket_detail.html", ticket=ticket, statuses=ALLOWED_STATUSES)
 
 
 @app.route("/tickets/<int:ticket_id>/status", methods=["POST"])
 @support_required
 def update_ticket_status(ticket_id):
     status = request.form.get("status", "")
-    # TODO: validate status against an explicit allowlist.
+    # W6 fix: reject anything that is not exactly one of the allowed values,
+    # before the database is touched.
+    if status not in ALLOWED_STATUSES:
+        abort(400)
     with get_db() as conn:
+        # Return 404 for a ticket that does not exist instead of a false
+        # "updated" message.
+        exists = conn.execute("SELECT 1 FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
+        if exists is None:
+            abort(404)
         conn.execute("UPDATE tickets SET status = ? WHERE id = ?", (status, ticket_id))
     flash("Ticket status updated.", "success")
     return redirect(url_for("ticket_detail", ticket_id=ticket_id))
