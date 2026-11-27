@@ -199,14 +199,17 @@ def new_ticket():
 @login_required
 def ticket_detail(ticket_id):
     with get_db() as conn:
-        # INTENTIONAL WEAKNESS: ordinary users can request another user's ticket
-        # by changing the ID in the URL. Enforce ownership server-side.
         ticket = conn.execute(
             "SELECT tickets.*, users.username AS owner_name FROM tickets "
             "JOIN users ON tickets.owner_id = users.id WHERE tickets.id = ?",
             (ticket_id,),
         ).fetchone()
     if ticket is None:
+        abort(404)
+    # W5 fix: object-level authorisation. Ordinary users may only view their
+    # own tickets; support may view all. 404 (not 403) so other users' ticket
+    # IDs cannot be discovered by enumeration.
+    if session.get("role") != "support" and ticket["owner_id"] != session["user_id"]:
         abort(404)
     return render_template("ticket_detail.html", ticket=ticket)
 
