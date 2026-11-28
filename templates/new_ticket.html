@@ -2,11 +2,19 @@
 {% block title %}New support request{% endblock %}
 {% block content %}
 <h1>New support request</h1>
+{% if errors %}
+  <div class="flash" role="alert">
+    <ul>
+    {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
 <form method="post" action="{{ url_for('new_ticket') }}">
   <label for="title">Title</label>
-  <input id="title" name="title" type="text" required>
+  {# required/maxlength are for usability only; the server re-checks everything (W7) #}
+  <input id="title" name="title" type="text" required maxlength="{{ title_max }}" value="{{ title or '' }}">
   <label for="description">Description</label>
-  <textarea id="description" name="description" rows="6" required></textarea>
+  <textarea id="description" name="description" rows="6" required maxlength="{{ desc_max }}">{{ description or '' }}</textarea>
   <button type="submit">Submit request</button>
 </form>
 {% endblock %}

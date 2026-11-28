@@ -18,6 +18,11 @@ DB_PATH = os.environ.get("PORTAL_DB_PATH", os.path.join(APP_DIR, "data", "portal
 # to build the drop-down in ticket_detail.html so the two cannot drift apart.
 ALLOWED_STATUSES = ("Open", "In Progress", "Closed")
 
+# W7 fix: maximum lengths for ticket fields, enforced on the server and mirrored
+# in the form's maxlength attributes (which are for usability only).
+TITLE_MAX = 120
+DESC_MAX = 2000
+
 app = Flask(__name__)
 # TODO (supporting hardening): move this to an environment variable and configure
 # session cookie flags appropriately before any non-local use.
@@ -185,10 +190,30 @@ def tickets():
 @login_required
 def new_ticket():
     if request.method == "POST":
-        title = request.form.get("title", "")
-        description = request.form.get("description", "")
-        # TODO: students must add server-side validation, sensible length limits,
-        # and safe handling of invalid or unexpected values.
+        # W7 fix: server-side validation. strip() makes whitespace-only input
+        # count as empty; \r\n is normalised so a line break counts as one
+        # character, matching how the browser's maxlength counts it.
+        title = request.form.get("title", "").strip()
+        description = request.form.get("description", "").replace("\r\n", "\n").strip()
+
+        errors = []
+        if not title:
+            errors.append("Title is required.")
+        elif len(title) > TITLE_MAX:
+            errors.append(f"Title must be {TITLE_MAX} characters or fewer.")
+        if not description:
+            errors.append("Description is required.")
+        elif len(description) > DESC_MAX:
+            errors.append(f"Description must be {DESC_MAX} characters or fewer.")
+
+        if errors:
+            # Nothing is saved; show the form again with the errors and the
+            # user's input, and a 400 status.
+            return render_template(
+                "new_ticket.html", errors=errors, title=title, description=description,
+                title_max=TITLE_MAX, desc_max=DESC_MAX,
+            ), 400
+
         with get_db() as conn:
             conn.execute(
                 "INSERT INTO tickets (owner_id, title, description) VALUES (?, ?, ?)",
@@ -196,7 +221,7 @@ def new_ticket():
             )
         flash("Support request submitted.", "success")
         return redirect(url_for("tickets"))
-    return render_template("new_ticket.html")
+    return render_template("new_ticket.html", title_max=TITLE_MAX, desc_max=DESC_MAX)
 
 
 @app.route("/tickets/<int:ticket_id>")
