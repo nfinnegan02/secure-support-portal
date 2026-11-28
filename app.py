@@ -7,6 +7,8 @@ Never deploy it to a public or shared network in this form.
 
 import os
 import sqlite3
+import threading
+import time
 from functools import wraps
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -22,6 +24,36 @@ ALLOWED_STATUSES = ("Open", "In Progress", "Closed")
 # in the form's maxlength attributes (which are for usability only).
 TITLE_MAX = 120
 DESC_MAX = 2000
+
+
+# W12 fix: lock a client (IP address) out for LOCKOUT_SECONDS after
+# MAX_FAILED_LOGINS failed logins, whichever usernames were tried.
+# Kept in memory: resets when the app restarts (see residual risks).
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 300
+_failed_logins = {}  # client IP -> (failed_count, locked_until_timestamp)
+_failed_lock = threading.Lock()  # the dev server handles requests in threads
+
+
+def is_locked_out(client):
+    with _failed_lock:
+        _, locked_until = _failed_logins.get(client, (0, 0))
+        return locked_until > time.time()
+
+
+def record_failed_login(client):
+    with _failed_lock:
+        count, locked_until = _failed_logins.get(client, (0, 0))
+        count += 1
+        if count >= MAX_FAILED_LOGINS:
+            _failed_logins[client] = (0, time.time() + LOCKOUT_SECONDS)
+        else:
+            _failed_logins[client] = (count, locked_until)
+
+
+def clear_failed_logins(client):
+    with _failed_lock:
+        _failed_logins.pop(client, None)
 
 app = Flask(__name__)
 
@@ -134,6 +166,13 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
+        # W12 fix: failures are counted per client IP address, so the client is
+        # locked out whichever usernames it tries. Checked BEFORE the password,
+        # so a correct guess during the lockout does not get in either.
+        attempt_key = request.remote_addr
+        if is_locked_out(attempt_key):
+            flash("Too many failed login attempts. Try again in a few minutes.", "error")
+            return render_template("login.html"), 429
 
         # W1 fix: parameterised query. The ? placeholder sends the username to
         # SQLite separately from the SQL text, so input such as alice'-- is
@@ -148,11 +187,13 @@ def login():
         # algorithm, cost and salt from the stored string, hashes the submitted
         # password the same way and compares in constant time.
         if user and check_password_hash(user["password"], password):
+            clear_failed_logins(attempt_key)
             session.clear()
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
             return redirect(url_for("tickets"))
+        record_failed_login(attempt_key)
         flash("Login failed. Check your username and password.", "error")
     return render_template("login.html")
 
