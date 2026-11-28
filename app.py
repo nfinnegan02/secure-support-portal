@@ -37,6 +37,18 @@ if len(_secret) < 32 or _secret in _LEAKED_KEYS:
     )
 app.secret_key = _secret
 
+# W10 fix: explicit session cookie flags.
+#  - HttpOnly: JavaScript cannot read the cookie (limits session theft via XSS).
+#  - SameSite=Lax: cookie not sent on cross-site POSTs (partial CSRF defence),
+#    but still sent when a user follows a normal link to the portal.
+#  - Secure: only send over HTTPS. Off by default because the teaching setup is
+#    plain HTTP on 127.0.0.1; set SESSION_COOKIE_SECURE=true for HTTPS deployment.
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true",
+)
+
 
 def get_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)

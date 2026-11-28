@@ -7,6 +7,8 @@ services:
     environment:
       # W9 fix: read from the git-ignored .env file; Compose refuses to start if unset.
       FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?FLASK_SECRET_KEY must be set - copy .env.example to .env and add a generated key}
+      # W10 fix: false for the local HTTP teaching setup; set true in .env for HTTPS.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       PORTAL_DB_PATH: /data/portal.db
     volumes:
       - portal_data:/data
