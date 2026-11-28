@@ -5,6 +5,7 @@ controlled teaching exercise. Run only on localhost with synthetic data.
 Never deploy it to a public or shared network in this form.
 """
 
+import logging
 import os
 import sqlite3
 import threading
@@ -42,18 +43,43 @@ def is_locked_out(client):
 
 
 def record_failed_login(client):
+    """Count a failure; return True if this failure triggered a lockout."""
     with _failed_lock:
         count, locked_until = _failed_logins.get(client, (0, 0))
         count += 1
         if count >= MAX_FAILED_LOGINS:
             _failed_logins[client] = (0, time.time() + LOCKOUT_SECONDS)
-        else:
-            _failed_logins[client] = (count, locked_until)
+            return True
+        _failed_logins[client] = (count, locked_until)
+        return False
 
 
 def clear_failed_logins(client):
     with _failed_lock:
         _failed_logins.pop(client, None)
+
+
+# W13 fix: security event logging. One line per event to stdout, readable with
+# `docker compose logs portal | grep SECURITY`. Passwords are NEVER logged.
+security_log = logging.getLogger("security")
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(logging.Formatter("%(asctime)s SECURITY %(message)s"))
+security_log.addHandler(_log_handler)
+security_log.setLevel(logging.INFO)
+security_log.propagate = False
+
+
+def log_security(event, **details):
+    """Log a security event with the client IP and logged-in user.
+
+    Every value goes through repr(), which quotes it and escapes newlines and
+    other control characters, so user input such as a username containing
+    "\\n" cannot forge an extra log line (log injection, CWE-117). Values are
+    also truncated so a huge input cannot flood the log.
+    """
+    fields = {"ip": request.remote_addr, "user": session.get("username"), **details}
+    parts = " ".join(f"{key}={repr(value)[:120]}" for key, value in fields.items())
+    security_log.info(f"{event} {parts}")
 
 app = Flask(__name__)
 
@@ -149,6 +175,7 @@ def support_required(view):
         if "user_id" not in session:
             return redirect(url_for("login"))
         if session.get("role") != "support":
+            log_security("ACCESS_DENIED", reason="support_only", path=request.path)
             abort(403)
         return view(*args, **kwargs)
     return wrapped
@@ -171,6 +198,7 @@ def login():
         # so a correct guess during the lockout does not get in either.
         attempt_key = request.remote_addr
         if is_locked_out(attempt_key):
+            log_security("LOGIN_LOCKOUT", reason="attempt_while_locked", username=username)
             flash("Too many failed login attempts. Try again in a few minutes.", "error")
             return render_template("login.html"), 429
 
@@ -192,8 +220,12 @@ def login():
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
+            log_security("LOGIN_SUCCESS")
             return redirect(url_for("tickets"))
-        record_failed_login(attempt_key)
+        log_security("LOGIN_FAILED", username=username)
+        if record_failed_login(attempt_key):
+            log_security("LOGIN_LOCKOUT", reason="threshold_reached",
+                         failures=MAX_FAILED_LOGINS, lock_seconds=LOCKOUT_SECONDS)
         flash("Login failed. Check your username and password.", "error")
     return render_template("login.html")
 
@@ -269,6 +301,7 @@ def new_ticket():
             errors.append(f"Description must be {DESC_MAX} characters or fewer.")
 
         if errors:
+            log_security("INVALID_INPUT", form="new_ticket", errors=errors)
             # Nothing is saved; show the form again with the errors and the
             # user's input, and a 400 status.
             return render_template(
@@ -301,6 +334,7 @@ def ticket_detail(ticket_id):
     # own tickets; support may view all. 404 (not 403) so other users' ticket
     # IDs cannot be discovered by enumeration.
     if session.get("role") != "support" and ticket["owner_id"] != session["user_id"]:
+        log_security("ACCESS_DENIED", reason="not_owner", ticket=ticket_id)
         abort(404)
     return render_template("ticket_detail.html", ticket=ticket, statuses=ALLOWED_STATUSES)
 
@@ -312,6 +346,7 @@ def update_ticket_status(ticket_id):
     # W6 fix: reject anything that is not exactly one of the allowed values,
     # before the database is touched.
     if status not in ALLOWED_STATUSES:
+        log_security("INVALID_INPUT", field="status", value=status, ticket=ticket_id)
         abort(400)
     with get_db() as conn:
         # Return 404 for a ticket that does not exist instead of a false
@@ -320,6 +355,7 @@ def update_ticket_status(ticket_id):
         if exists is None:
             abort(404)
         conn.execute("UPDATE tickets SET status = ? WHERE id = ?", (status, ticket_id))
+    log_security("STATUS_CHANGED", ticket=ticket_id, status=status)
     flash("Ticket status updated.", "success")
     return redirect(url_for("ticket_detail", ticket_id=ticket_id))
 
