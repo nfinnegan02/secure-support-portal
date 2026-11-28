@@ -24,9 +24,18 @@ TITLE_MAX = 120
 DESC_MAX = 2000
 
 app = Flask(__name__)
-# TODO (supporting hardening): move this to an environment variable and configure
-# session cookie flags appropriately before any non-local use.
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "local-teaching-secret-change-me")
+
+# W9 fix: the secret key signs the session cookie, so it must come from
+# configuration (the git-ignored .env file via compose.yaml), never from code.
+# There is deliberately no default: the app refuses to start without a strong key.
+_LEAKED_KEYS = {"local-teaching-secret-change-me"}  # in git history - treat as public
+_secret = os.environ.get("FLASK_SECRET_KEY", "")
+if len(_secret) < 32 or _secret in _LEAKED_KEYS:
+    raise RuntimeError(
+        "FLASK_SECRET_KEY must be set to a random value of at least 32 characters. "
+        "Generate one with: python3 -c \"import secrets; print(secrets.token_hex(32))\""
+    )
+app.secret_key = _secret
 
 
 def get_db():

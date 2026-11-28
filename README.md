@@ -10,6 +10,14 @@
 
 ## Start the application
 
+**First-time setup (secret key):** the application no longer contains a hard-coded secret key. Create a `.env` file containing a randomly generated key before starting it:
+
+```bash
+python3 -c "import secrets; print('FLASK_SECRET_KEY=' + secrets.token_hex(32))" > .env
+```
+
+`.env` is git-ignored and must never be committed. If it is missing, `docker compose up` stops with an error.
+
 From the project directory:
 
 ```bash
