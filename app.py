@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 import time
+from datetime import timedelta
 from functools import wraps
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -105,6 +106,11 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true",
+    # W15 fix: session timeout. Flask stores the issue time inside the signed
+    # cookie and rejects it server-side once it is older than this, so editing
+    # the browser's expiry does not help. Refreshed on each request, so it acts
+    # as an idle timeout.
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=int(os.environ.get("SESSION_LIFETIME_MINUTES", "30"))),
 )
 
 
@@ -159,10 +165,35 @@ def init_db():
             )
 
 
+def refresh_session_from_db():
+    """W15 fix: re-check the logged-in user against the database.
+
+    The cookie only says who the user WAS at login. Look them up again on every
+    request: a deleted user's session ends, and the role used for every
+    authorisation decision is the CURRENT one from the database, not the copy in
+    the cookie. Returns False if the session is no longer valid.
+    """
+    if "user_id" not in session:
+        return False
+    with get_db() as conn:
+        user = conn.execute(
+            "SELECT username, role FROM users WHERE id = ?", (session["user_id"],)
+        ).fetchone()
+    if user is None:
+        log_security("SESSION_ENDED", reason="user_no_longer_exists")
+        session.clear()
+        return False
+    if user["role"] != session.get("role"):
+        log_security("ROLE_REFRESHED", old_role=session.get("role"), new_role=user["role"])
+    session["username"] = user["username"]
+    session["role"] = user["role"]
+    return True
+
+
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if "user_id" not in session:
+        if not refresh_session_from_db():
             flash("Please log in to continue.", "warning")
             return redirect(url_for("login"))
         return view(*args, **kwargs)
@@ -172,7 +203,7 @@ def login_required(view):
 def support_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if "user_id" not in session:
+        if not refresh_session_from_db():
             return redirect(url_for("login"))
         if session.get("role") != "support":
             log_security("ACCESS_DENIED", reason="support_only", path=request.path)
@@ -217,6 +248,7 @@ def login():
         if user and check_password_hash(user["password"], password):
             clear_failed_logins(attempt_key)
             session.clear()
+            session.permanent = True  # W15: apply PERMANENT_SESSION_LIFETIME
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
