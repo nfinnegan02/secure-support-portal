@@ -60,6 +60,18 @@ These credentials are intentionally simple synthetic teaching credentials. Never
 5. **Security testing:** execute the prescribed tests supplied by your lecturer. Record the objective, steps, expected result, actual result and conclusion.
 6. **Security review:** explain the controls you implemented, remaining limitations and relevant session/configuration hardening.
 
+## Automated security tests
+
+The security tests in `tests/test_security.py` (IDs match `tests/TEST_PLAN_TEMPLATE.md`) run against a temporary database, so they never touch the Docker data. Run them on the host from the project directory:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest
+```
+
+`pytest` is a development-only dependency and is not installed in the Docker image.
+
 ## Git workflow (suggested)
 
 ```bash
